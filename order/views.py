@@ -9,6 +9,13 @@ from product.models import Product
 from .serializer import OrderSerializer, OrderItemsSerializer
 from .models import Order, OrderItem, ShippingSetting
 from .serializer import ShippingSettingSerializer
+from decimal import Decimal
+
+from django.shortcuts import get_object_or_404
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from .models import Order, PaymentStatus
 
 # Create your views here.
 
@@ -112,8 +119,6 @@ def new_order(request):
         variant.stock -= i["quantity"]
         variant.save()
 
-
-
     # Final response to frontend
     return Response(
         {
@@ -125,24 +130,58 @@ def new_order(request):
 
 @api_view(["GET"])
 def get_receipt(request):
-    """A random checkout capability token, not a guessable order ID, grants receipt access."""
     token = request.query_params.get("token", "")
+
     if len(token) != 64 or not all(c in "0123456789abcdef" for c in token):
         return Response({"error": "Invalid receipt token"}, status=400)
-    order = get_object_or_404(Order.objects.prefetch_related("orderitems"), receipt_token=token)
-    items = [{
-        "name": item.name, "size_ml": item.variant.size_ml if item.variant else None,
-        "quantity": item.quantity, "unit_price": str(item.price),
-        "line_total": str(item.price * item.quantity),
-    } for item in order.orderitems.all()]
-    from decimal import Decimal
-    subtotal = sum((item.price * item.quantity for item in order.orderitems.all()), Decimal("0"))
-    return Response({
-        "order_id": order.pk, "created_at": order.created_at,
-        "payment_status": order.payment_status, "payment_method": order.payment_method,
-        "items": items, "subtotal": str(subtotal),
-        "discount": str(order.discount_amount), "offers": order.applied_offers,
-        "shipping": str(order.shipping_cost), "total": str(order.total_amount),
-        "amount_paid": str(order.amount_paid),
-        "amount_due": str(max(Decimal("0"), Decimal(str(order.total_amount)) - order.amount_paid)),
-    })
+
+    order = get_object_or_404(
+        Order.objects.prefetch_related("orderitems__variant"), receipt_token=token
+    )
+
+    order_items = list(order.orderitems.all())
+
+    items = [
+        {
+            "name": item.name,
+            "size_ml": (item.variant.size_ml if item.variant else None),
+            "quantity": item.quantity,
+            "unit_price": str(item.price),
+            "line_total": str(item.price * item.quantity),
+        }
+        for item in order_items
+    ]
+
+    subtotal = sum(
+        (item.price * item.quantity for item in order_items), Decimal("0.00")
+    )
+
+    total = Decimal(str(order.total_amount))
+    stored_paid = order.amount_paid or Decimal("0.00")
+
+    # Legacy compatibility:
+    # Only valid if PAID means the entire order
+    # including shipping was paid online.
+    if order.payment_status == PaymentStatus.PAID:
+        amount_paid = total
+    else:
+        amount_paid = stored_paid
+
+    amount_due = max(Decimal("0.00"), total - amount_paid)
+
+    return Response(
+        {
+            "order_id": order.pk,
+            "created_at": order.created_at,
+            "payment_status": order.payment_status,
+            "payment_method": order.payment_method,
+            "items": items,
+            "subtotal": str(subtotal),
+            "discount": str(order.discount_amount),
+            "offers": order.applied_offers,
+            "shipping": str(order.shipping_cost),
+            "total": str(total),
+            "amount_paid": str(amount_paid),
+            "amount_due": str(amount_due),
+        }
+    )
