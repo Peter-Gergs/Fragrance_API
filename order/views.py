@@ -159,16 +159,15 @@ def get_receipt(request):
     total = Decimal(str(order.total_amount))
     stored_paid = order.amount_paid or Decimal("0.00")
 
-    # Legacy compatibility:
-    # Only valid if PAID means the entire order
-    # including shipping was paid online.
-    if order.payment_status == PaymentStatus.PAID:
+
+    if order.payment_status == "Shipping Paid":
+        amount_paid = Decimal("200") if total >= 1500 else Decimal("100")
+    elif order.payment_status == "Paid":
         amount_paid = total
     else:
-        amount_paid = stored_paid
+        amount_paid = Decimal("0")
 
-    amount_due = max(Decimal("0.00"), total - amount_paid)
-
+    amount_due = max(Decimal("0"), total - amount_paid)
     return Response(
         {
             "order_id": order.pk,
