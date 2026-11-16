@@ -23,6 +23,8 @@ from payment.models import PaymentTransaction  # <=== تم الإضافة
 import json  # تم الإضافة
 import logging
 from offers.services import OfferService
+import secrets
+from django.db import transaction as db_transaction
 
 
 def get_or_create_cart(request):
@@ -247,10 +249,13 @@ def initiate_payment(request):
         )
 
     # إنشاء سجل المعاملة الدائم
+    receipt_token = secrets.token_hex(32)
+
     PaymentTransaction.objects.create(
         opay_reference=opay_reference,
         cart=cart,
         checkout_address_json=checkout_data,
+        receipt_token=receipt_token,
         status="PENDING",
     )
 
@@ -259,6 +264,7 @@ def initiate_payment(request):
         {
             "reference": result.get("reference"),
             "redirect_url": result.get("redirect_url"),
+            "receipt_token": receipt_token,
         }
     )
 
@@ -335,6 +341,7 @@ def opay_webhook(request):
         floor_number=checkout_address.get("floor_number"),
         apartment_number=checkout_address.get("apartment_number"),
         landmark=checkout_address.get("landmark"),
+        receipt_token=transaction.receipt_token,
         total_amount=Decimal("0.0"),
         payment_status=(
             PaymentStatus.SHIPPING_PAID
