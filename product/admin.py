@@ -70,6 +70,9 @@ class ProductAdmin(admin.ModelAdmin):
     inlines = [ProductImageInline, ProductVariantInline]
     ordering = ("-id",)
 
+    # Enable search
+    search_fields = ("name", "brand", "category__name", "=id")
+
     def get_category(self, obj):
         return obj.category.name if obj.category else "-"
 
